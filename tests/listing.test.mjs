@@ -62,3 +62,9 @@ test('formatForPlatform sans prix', () => {
   const t = formatForPlatform(parseListing(JSON.stringify(raw)), null, 'ricardo');
   assert.doesNotMatch(t, /Prix/);
 });
+
+test('buildPrompt sans recherche demande comparables vides', () => {
+  const p = buildPrompt('', { search: false });
+  assert.match(p, /sans recherche/i);
+  assert.match(p, /"comparables":\[\]/);
+});

@@ -7,18 +7,25 @@ export const PLATFORMS = {
   ricardo: { label: 'Ricardo', createUrl: 'https://www.ricardo.ch/fr/' },
 };
 
-export function buildPrompt(note) {
+export function buildPrompt(note, { search = true } = {}) {
+  const step2 = search
+    ? `2. Cherche sur le web des annonces comparables en Suisse (anibis.ch, ricardo.ch, tutti.ch, Facebook Marketplace) et, à défaut, les prix du neuf.`
+    : `2. Tu travailles sans recherche web : estime le prix d'occasion en Suisse d'après tes connaissances (prix du neuf, décote habituelle).`;
+  const comps = search
+    ? `"comparables":[{"title":"...","price":0,"url":"https://...","site":"anibis.ch"}]}
+Donne 3 à 5 comparables avec leurs vraies URLs.`
+    : `"comparables":[]}
+Laisse "comparables" vide (aucune URL inventée).`;
   return `Tu es un expert de la vente d'occasion en Suisse.
 Analyse les photos de l'objet à vendre${note ? ` et cette note du vendeur : « ${note} »` : ''}.
 
 1. Identifie précisément l'objet (marque, modèle, taille, couleur) et son état visible.
-2. Cherche sur le web des annonces comparables en Suisse (anibis.ch, ricardo.ch, tutti.ch, Facebook Marketplace) et, à défaut, les prix du neuf.
+${step2}
 3. Propose un prix de vente réaliste en CHF pour vendre en 1 à 2 semaines.
 4. Rédige une annonce honnête et attrayante en français (description 60-150 mots, sans emojis, mentionne les défauts visibles).
 
 Réponds UNIQUEMENT avec un objet JSON, sans texte autour, de cette forme :
-{"title":"titre court (max 60 caractères)","description":"...","condition":"Neuf | Comme neuf | Très bon état | Bon état | État correct | Pour pièces","category":"catégorie","price":{"suggested":0,"min":0,"max":0},"comparables":[{"title":"...","price":0,"url":"https://...","site":"anibis.ch"}]}
-Donne 3 à 5 comparables avec leurs vraies URLs.`;
+{"title":"titre court (max 60 caractères)","description":"...","condition":"Neuf | Comme neuf | Très bon état | Bon état | État correct | Pour pièces","category":"catégorie","price":{"suggested":0,"min":0,"max":0},${comps}`;
 }
 
 const str = (v) => (typeof v === 'string' ? v.trim() : '');

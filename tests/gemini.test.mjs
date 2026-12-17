@@ -65,3 +65,19 @@ test('429 partout -> message quota avec détail Google', async () => {
   await assert.rejects(generateListing({ apiKey: 'K', images: [img()], note: '', fetchFn: f }),
     (e) => /Quota gratuit Gemini atteint/.test(e.userMessage) && /limit: 0/.test(e.userMessage));
 });
+
+test('429 avec recherche partout -> essai final sans recherche, marqué estimation', async () => {
+  const bodies = [];
+  const f = async (url, init) => {
+    const b = JSON.parse(init.body); bodies.push(b);
+    return b.tools ? new Response('{}', { status: 429 }) : ok(listingJson)(url, init);
+  };
+  const l = await generateListing({ apiKey: 'K', images: [img()], note: '', fetchFn: f });
+  assert.equal(l.title, 'Lampe');
+  assert.equal(l.webSearch, false);
+  assert.equal(bodies.at(-1).tools, undefined);
+  assert.match(bodies.at(-1).contents[0].parts[0].text, /sans recherche/i);
+});
+test('réponse avec recherche -> webSearch true', async () => {
+  assert.equal((await generateListing({ apiKey: 'K', images: [img()], note: '', fetchFn: ok(listingJson) })).webSearch, true);
+});

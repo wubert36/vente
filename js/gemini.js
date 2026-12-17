@@ -3,6 +3,11 @@ import { buildPrompt, parseListing } from './listing.js';
 // Modèles dont la version gratuite inclut la recherche Google (5 000 recherches/mois).
 // gemini-3.8-flash (alias flash-latest) n'a PAS la recherche en gratuit -> erreur 429.
 export const GEMINI_MODELS = ['gemini-3.6-flash', 'gemini-3.5-flash-lite'];
+// Dernier recours si la recherche est refusée : estimation sans recherche web.
+const ATTEMPTS = [
+  ...GEMINI_MODELS.map((model) => ({ model, search: true })),
+  { model: 'gemini-3.5-flash-lite', search: false },
+];
 const endpoint = (model) => `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 
 export class GeminiError extends Error {
@@ -20,17 +25,19 @@ async function toBase64(blob) {
 }
 
 export async function generateListing({ apiKey, images, note, fetchFn = fetch }) {
-  const parts = [{ text: buildPrompt(note) }];
-  for (const img of images) parts.push({ inline_data: { mime_type: img.type || 'image/jpeg', data: await toBase64(img) } });
-  const body = JSON.stringify({ contents: [{ role: 'user', parts }], tools: [{ google_search: {} }] });
+  const imageParts = [];
+  for (const img of images) imageParts.push({ inline_data: { mime_type: img.type || 'image/jpeg', data: await toBase64(img) } });
   let res;
   let detail = '';
-  for (const model of GEMINI_MODELS) {
+  let attempt;
+  for (attempt of ATTEMPTS) {
+    const req = { contents: [{ role: 'user', parts: [{ text: buildPrompt(note, { search: attempt.search }) }, ...imageParts] }] };
+    if (attempt.search) req.tools = [{ google_search: {} }];
     try {
-      res = await fetchFn(endpoint(model), {
+      res = await fetchFn(endpoint(attempt.model), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-        body,
+        body: JSON.stringify(req),
       });
     } catch (e) {
       throw new GeminiError('Pas de connexion internet, réessaie.', String(e));
@@ -53,7 +60,7 @@ export async function generateListing({ apiKey, images, note, fetchFn = fetch })
   const data = await res.json();
   const text = (data.candidates?.[0]?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || '').join('');
   try {
-    return parseListing(text);
+    return { ...parseListing(text), webSearch: attempt.search };
   } catch {
     throw new GeminiError("L'IA n'a pas su décrire l'objet, réessaie avec d'autres photos.", text);
   }
