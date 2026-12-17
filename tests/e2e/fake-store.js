@@ -1,7 +1,7 @@
 const items = new Map(); const blobs = new Map(); let cb;
 const session = { user: { email: 'robert@test.ch' } };
-export const signIn = async () => {}; export const verifyCode = async () => cb(session); export const signOut = async () => cb(null);
-export function onSession(f) { cb = f; setTimeout(() => f(session), 0); }
+export const signIn = async (e, pw) => { if (pw !== 'bon') throw new Error('x'); cb(session); }; export const signOut = async () => cb(null);
+export function onSession(f) { cb = f; setTimeout(() => f(null), 0); }
 export const listItems = async () => [...items.values()];
 export const getItem = async (id) => structuredClone(items.get(id));
 export const saveItem = async (it) => { if (window.__failSave) { window.__failSave = false; throw new Error('Réseau coupé'); } const m = { status: 'brouillon', photos: [], ...(items.get(it.id) || {}), ...structuredClone(it) }; items.set(it.id, m); window.__saved = m; return m; };

@@ -45,37 +45,21 @@ const errMsg = (e) => e?.userMessage || e?.message || 'Erreur inconnue';
 
 // ---------- écrans ----------
 function loginView() {
-  const email = h('input', { type: 'email', autocomplete: 'email', placeholder: 'ton@email.ch', required: true });
-  const code = h('input', { inputmode: 'numeric', autocomplete: 'one-time-code', placeholder: '123456', maxlength: 10 });
+  const email = h('input', { type: 'email', autocomplete: 'username', placeholder: 'ton@email.ch', required: true });
+  const pass = h('input', { type: 'password', autocomplete: 'current-password', required: true });
   const msg = h('p', { class: 'mute' });
-  const step2 = h('form', {
-    hidden: true,
+  const form = h('form', {
+    class: 'card',
     onsubmit: async (e) => {
       e.preventDefault();
       msg.className = 'mute';
-      msg.textContent = 'Vérification…';
-      try { await store.verifyCode(email.value.trim(), code.value.trim()); }
-      catch (err) { msg.className = 'err'; msg.textContent = 'Code incorrect ou expiré.'; }
+      msg.textContent = 'Connexion…';
+      try { await store.signIn(email.value.trim(), pass.value); }
+      catch { msg.className = 'err'; msg.textContent = 'E-mail ou mot de passe incorrect.'; }
     },
-  }, h('label', {}, 'Code reçu par e-mail'), code, h('p'), h('button', { class: 'full' }, 'Se connecter'));
-  const step1 = h('form', {
-    onsubmit: async (e) => {
-      e.preventDefault();
-      msg.className = 'mute';
-      msg.textContent = 'Envoi…';
-      try {
-        await store.signIn(email.value.trim());
-        msg.textContent = 'E-mail envoyé ! Recopie ici le code qu’il contient.';
-        step2.hidden = false;
-        code.focus();
-      } catch (err) {
-        msg.className = 'err';
-        msg.textContent = errMsg(err);
-      }
-    },
-  }, h('p', {}, 'Connecte-toi avec ton e-mail : tu recevras un code de connexion.'),
-  h('label', {}, 'E-mail'), email, h('p'), h('button', { class: 'full' }, 'Recevoir le code'));
-  show('Vente', h('div', { class: 'card' }, step1, step2, msg));
+  }, h('label', {}, 'E-mail'), email, h('label', {}, 'Mot de passe'), pass, h('p'),
+  h('button', { class: 'full' }, 'Se connecter'), msg);
+  show('Vente', form);
 }
 
 async function itemsView() {

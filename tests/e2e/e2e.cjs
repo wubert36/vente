@@ -18,6 +18,12 @@ const SP = process.argv[2] || __dirname;
     r.fulfill({ contentType: 'application/json', body: JSON.stringify({ candidates: [{ content: { parts: [{ text: '```json\n' + JSON.stringify(listing) + '\n```' }] } }] }) });
   });
   await p.goto('http://localhost:8765/');
+  await p.fill('input[type=email]', 'robert@test.ch');
+  await p.fill('input[type=password]', 'faux');
+  await p.click('text=Se connecter');
+  await p.waitForSelector('text=E-mail ou mot de passe incorrect.');
+  await p.fill('input[type=password]', 'bon');
+  await p.click('text=Se connecter');
   await p.waitForSelector('text=Aucun objet ici.');
   await p.screenshot({ path: SP + '/1-liste-vide.png' });
   // Sans clé -> Réglages

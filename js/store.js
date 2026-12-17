@@ -6,12 +6,8 @@ export const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
 const check = ({ data, error }) => { if (error) throw error; return data; };
 
-export async function signIn(email) {
-  const redirect = location.origin + location.pathname;
-  check(await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: redirect, shouldCreateUser: true } }));
-}
-export async function verifyCode(email, token) {
-  check(await sb.auth.verifyOtp({ email, token, type: 'email' }));
+export async function signIn(email, password) {
+  check(await sb.auth.signInWithPassword({ email, password }));
 }
 export async function signOut() { await sb.auth.signOut(); }
 export function onSession(cb) {
