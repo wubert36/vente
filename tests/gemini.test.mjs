@@ -26,11 +26,26 @@ test('429 -> quota', async () => {
   await assert.rejects(generateListing({ apiKey: 'K', images: [img()], note: '', fetchFn: fail(429) }),
     (e) => e instanceof GeminiError && e.userMessage === 'Quota gratuit Gemini atteint, réessaie plus tard.');
 });
-for (const s of [400, 403]) test(`${s} -> clé invalide`, async () => {
+for (const s of [401, 403]) test(`${s} -> clé invalide`, async () => {
   await assert.rejects(generateListing({ apiKey: 'K', images: [img()], note: '', fetchFn: fail(s) }),
     (e) => e instanceof GeminiError && e.userMessage === 'Clé Gemini invalide (voir Réglages).');
 });
 test('réseau coupé -> message', async () => {
   await assert.rejects(generateListing({ apiKey: 'K', images: [img()], note: '', fetchFn: async () => { throw new TypeError('x'); } }),
     (e) => e instanceof GeminiError && /connexion/i.test(e.userMessage));
+});
+
+test('400 autre que clé -> message générique', async () => {
+  const f = async () => new Response(JSON.stringify({ error: { message: 'Request payload size exceeds the limit' } }), { status: 400 });
+  await assert.rejects(generateListing({ apiKey: 'K', images: [img()], note: '', fetchFn: f }),
+    (e) => e instanceof GeminiError && /Erreur Gemini \(400\)/.test(e.userMessage));
+});
+test('400 API key not valid -> clé invalide', async () => {
+  const f = async () => new Response(JSON.stringify({ error: { message: 'API key not valid. Please pass a valid API key.' } }), { status: 400 });
+  await assert.rejects(generateListing({ apiKey: 'K', images: [img()], note: '', fetchFn: f }),
+    (e) => e.userMessage === 'Clé Gemini invalide (voir Réglages).');
+});
+test('parts "thought" ignorées', async () => {
+  const f = async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"title":"pensée"}', thought: true }, { text: '{"title":"Vrai"}' }] } }] }), { status: 200 });
+  assert.equal((await generateListing({ apiKey: 'K', images: [img()], note: '', fetchFn: f })).title, 'Vrai');
 });

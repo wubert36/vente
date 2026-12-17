@@ -31,10 +31,15 @@ export async function generateListing({ apiKey, images, note, fetchFn = fetch })
     throw new GeminiError('Pas de connexion internet, réessaie.', String(e));
   }
   if (res.status === 429) throw new GeminiError('Quota gratuit Gemini atteint, réessaie plus tard.');
-  if (res.status === 400 || res.status === 401 || res.status === 403) throw new GeminiError('Clé Gemini invalide (voir Réglages).');
-  if (!res.ok) throw new GeminiError(`Erreur Gemini (${res.status}), réessaie.`);
+  if (!res.ok) {
+    const detail = await res.text().catch(() => '');
+    if (res.status === 401 || res.status === 403 || (res.status === 400 && /API key/i.test(detail))) {
+      throw new GeminiError('Clé Gemini invalide (voir Réglages).', detail);
+    }
+    throw new GeminiError(`Erreur Gemini (${res.status}), réessaie.`, detail);
+  }
   const data = await res.json();
-  const text = (data.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('');
+  const text = (data.candidates?.[0]?.content?.parts || []).filter((p) => !p.thought).map((p) => p.text || '').join('');
   try {
     return parseListing(text);
   } catch {

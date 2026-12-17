@@ -1,4 +1,4 @@
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.120.1';
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 
 const BUCKET = 'vente-photos';
@@ -9,6 +9,9 @@ const check = ({ data, error }) => { if (error) throw error; return data; };
 export async function signIn(email) {
   const redirect = location.origin + location.pathname;
   check(await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: redirect, shouldCreateUser: true } }));
+}
+export async function verifyCode(email, token) {
+  check(await sb.auth.verifyOtp({ email, token, type: 'email' }));
 }
 export async function signOut() { await sb.auth.signOut(); }
 export function onSession(cb) {
@@ -28,14 +31,14 @@ export async function saveItem(item) {
 }
 export async function deleteItem(id) {
   const item = await getItem(id);
-  if (item.photos.length) await sb.storage.from(BUCKET).remove(item.photos);
+  if (item.photos.length) check(await sb.storage.from(BUCKET).remove(item.photos));
   check(await sb.from('vente_items').delete().eq('id', id));
 }
 export async function uploadPhotos(itemId, blobs) {
   const paths = [];
   for (let i = 0; i < blobs.length; i++) {
-    const path = `${itemId}/${Date.now()}-${i + 1}.jpg`;
-    check(await sb.storage.from(BUCKET).upload(path, blobs[i], { contentType: 'image/jpeg' }));
+    const path = `${itemId}/${i + 1}.jpg`; // chemin fixe : un nouvel essai écrase au lieu de dupliquer
+    check(await sb.storage.from(BUCKET).upload(path, blobs[i], { contentType: 'image/jpeg', upsert: true }));
     paths.push(path);
   }
   return paths;

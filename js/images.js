@@ -5,7 +5,7 @@ export function fitSize(w, h, max = 1600) {
 
 // Navigateur uniquement : redimensionne et convertit en JPEG 0.8.
 export async function compressImage(file) {
-  const bmp = await createImageBitmap(file);
+  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); // respecte la rotation EXIF
   const { w, h } = fitSize(bmp.width, bmp.height);
   const canvas = document.createElement('canvas');
   canvas.width = w;

@@ -11,7 +11,8 @@ const view = document.getElementById('view');
 const blobCache = new Map(); // itemId -> Blob[] (évite de re-télécharger pour partager)
 let session = null;
 let filter = 'tous';
-let draft = { blobs: [], note: '' };
+let draft = { blobs: [], note: '', id: null, listing: null };
+let generating = false;
 
 // ---------- utilitaires DOM (toujours textContent, jamais innerHTML) ----------
 function h(tag, attrs = {}, ...kids) {
@@ -45,24 +46,36 @@ const errMsg = (e) => e?.userMessage || e?.message || 'Erreur inconnue';
 // ---------- écrans ----------
 function loginView() {
   const email = h('input', { type: 'email', autocomplete: 'email', placeholder: 'ton@email.ch', required: true });
+  const code = h('input', { inputmode: 'numeric', autocomplete: 'one-time-code', placeholder: '123456', maxlength: 10 });
   const msg = h('p', { class: 'mute' });
-  const form = h('form', {
-    class: 'card',
+  const step2 = h('form', {
+    hidden: true,
+    onsubmit: async (e) => {
+      e.preventDefault();
+      msg.className = 'mute';
+      msg.textContent = 'Vérification…';
+      try { await store.verifyCode(email.value.trim(), code.value.trim()); }
+      catch (err) { msg.className = 'err'; msg.textContent = 'Code incorrect ou expiré.'; }
+    },
+  }, h('label', {}, 'Code reçu par e-mail'), code, h('p'), h('button', { class: 'full' }, 'Se connecter'));
+  const step1 = h('form', {
     onsubmit: async (e) => {
       e.preventDefault();
       msg.className = 'mute';
       msg.textContent = 'Envoi…';
       try {
         await store.signIn(email.value.trim());
-        msg.textContent = 'Lien envoyé ! Ouvre ton e-mail sur ce téléphone et clique sur le lien.';
+        msg.textContent = 'E-mail envoyé ! Recopie ici le code qu’il contient.';
+        step2.hidden = false;
+        code.focus();
       } catch (err) {
         msg.className = 'err';
         msg.textContent = errMsg(err);
       }
     },
-  }, h('p', {}, 'Connecte-toi avec ton e-mail : tu recevras un lien de connexion.'),
-  h('label', {}, 'E-mail'), email, h('p'), h('button', { class: 'full' }, 'Recevoir le lien'), msg);
-  show('Vente', form);
+  }, h('p', {}, 'Connecte-toi avec ton e-mail : tu recevras un code de connexion.'),
+  h('label', {}, 'E-mail'), email, h('p'), h('button', { class: 'full' }, 'Recevoir le code'));
+  show('Vente', h('div', { class: 'card' }, step1, step2, msg));
 }
 
 async function itemsView() {
@@ -94,48 +107,53 @@ function newView() {
     previews.replaceChildren(...draft.blobs.map((b, i) => h('div', { style: 'position:relative' },
       h('img', { src: URL.createObjectURL(b), alt: `Photo ${i + 1}` }),
       h('button', { class: 'sec', style: 'position:absolute;top:4px;right:4px;min-height:30px;padding:2px 9px', 'aria-label': 'Retirer',
-        onclick: () => { draft.blobs.splice(i, 1); renderPreviews(); } }, '×'))));
+        onclick: () => { draft.blobs.splice(i, 1); draft.listing = null; renderPreviews(); } }, '×'))));
     count.textContent = `${draft.blobs.length} / ${MAX_PHOTOS} photos`;
     go.disabled = !draft.blobs.length;
   };
   const input = h('input', { type: 'file', accept: 'image/*', multiple: true, onchange: async (e) => {
     const files = [...e.target.files];
     e.target.value = '';
-    const room = MAX_PHOTOS - draft.blobs.length;
-    if (files.length > room) toast(`Maximum ${MAX_PHOTOS} photos.`);
-    for (const f of files.slice(0, room)) {
+    if (files.length > MAX_PHOTOS - draft.blobs.length) toast(`Maximum ${MAX_PHOTOS} photos.`);
+    for (const f of files) {
+      if (draft.blobs.length >= MAX_PHOTOS) break;
       try { draft.blobs.push(await compressImage(f)); } catch { toast('Une photo n’a pas pu être lue.'); }
     }
     renderPreviews();
   } });
   const note = h('textarea', { placeholder: 'Ex. : acheté 200.- en 2023, petite rayure sur le côté, câble inclus', style: 'min-height:90px',
-    oninput: (e) => (draft.note = e.target.value) });
+    oninput: (e) => { draft.note = e.target.value; draft.listing = null; } });
   note.value = draft.note;
-  const status = h('p', { class: 'err' });
-  const go = h('button', { class: 'full', onclick: () => generate(status) }, '✨ Générer l’annonce');
+  const go = h('button', { class: 'full', onclick: generate }, '✨ Générer l’annonce');
   show('Nouvel objet',
     h('label', { class: 'pick' }, input, h('strong', {}, '📷 Prendre / choisir des photos'), h('span', { class: 'mute' }, 'Jusqu’à 10. Vue d’ensemble, détails, défauts, étiquette.')),
     h('p'), previews, count,
-    h('label', {}, 'Note pour l’IA (facultatif)'), note, h('p'), go, status);
+    h('label', {}, 'Note pour l’IA (facultatif)'), note, h('p'), go);
   renderPreviews();
 }
 
-async function generate(statusEl) {
+async function generate() {
   const apiKey = localStorage.getItem(KEY);
   if (!apiKey) { toast('Ajoute d’abord ta clé Gemini.'); location.hash = '#settings'; return; }
+  if (generating) return;
+  generating = true;
   const blobs = [...draft.blobs];
   show('Nouvel objet', loading('Analyse des photos et recherche des prix… (20 à 40 s)'));
   try {
-    const listing = await generateListing({ apiKey, images: blobs, note: draft.note });
-    const id = crypto.randomUUID();
+    // Le résultat Gemini et l'id sont gardés : un nouvel essai après une erreur d'enregistrement ne reconsomme pas le quota.
+    draft.listing ||= await generateListing({ apiKey, images: blobs, note: draft.note });
+    draft.id ||= crypto.randomUUID();
+    const { id, listing } = draft;
     const photos = await store.uploadPhotos(id, blobs);
     await store.saveItem({ id, note: draft.note, listing, price: listing.price.suggested, photos, status: 'brouillon' });
     blobCache.set(id, blobs);
-    draft = { blobs: [], note: '' };
+    draft = { blobs: [], note: '', id: null, listing: null };
+    generating = false;
     location.hash = `#item/${id}`;
   } catch (e) {
-    newView();
-    toast(errMsg(e), 5000);
+    generating = false;
+    if (location.hash === '#new') newView();
+    toast(errMsg(e) + (draft.listing ? ' (l’annonce est gardée, réessaie)' : ''), 6000);
   }
 }
 
@@ -173,18 +191,19 @@ async function itemView(id) {
       h('span', { class: 'price' }, chf(c.price))))
     : [h('p', { class: 'mute' }, 'Aucune annonce comparable trouvée.')];
 
-  const getBlobs = async () => {
-    if (!blobCache.has(it.id)) blobCache.set(it.id, await store.photoBlobs(it.photos));
-    return blobCache.get(it.id);
-  };
+  // Préchargement : au clic, rien n'est attendu avant la copie (iOS exige le « tap »).
+  if (!blobCache.has(it.id)) blobCache.set(it.id, store.photoBlobs(it.photos).catch(() => { blobCache.delete(it.id); return []; }));
+  const blobsP = Promise.resolve(blobCache.get(it.id));
   const plat = h('div', { class: 'plat' }, Object.entries(PLATFORMS).flatMap(([k, p]) => [
     h('h3', {}, p.label),
     h('button', { class: 'sec', onclick: async (e) => {
       const btn = e.currentTarget;
       btn.disabled = true;
       try {
-        const mode = await shareTo(k, it, await getBlobs());
-        toast(mode === 'shared' ? 'Texte copié ✓ Enregistre les photos puis ouvre ' + p.label : 'Texte copié ✓ Photos téléchargées', 4000);
+        const r = await shareTo(k, it, blobsP);
+        const txt = r.copied ? 'Texte copié ✓' : 'Texte NON copié : sélectionne la description et copie-la à la main.';
+        const ph = { shared: 'Photos partagées ✓', downloaded: 'Photos téléchargées ✓', cancelled: 'Partage des photos annulé.', failed: 'Photos non partagées, réessaie.', none: '' }[r.photos];
+        toast(`${txt} ${ph} Puis « Ouvrir ${p.label} ».`, 5000);
       } catch (err) { toast(errMsg(err), 4000); }
       btn.disabled = false;
     } }, '1. Copier texte + photos'),

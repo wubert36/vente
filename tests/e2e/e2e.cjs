@@ -7,9 +7,9 @@ const SP = process.argv[2] || __dirname;
   const p = await ctx.newPage();
   const errors = []; p.on('pageerror', (e) => errors.push(e.message));
   await p.route('**/js/store.js', (r) => r.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(__dirname + '/fake-store.js', 'utf8') }));
-  let geminiBody;
+  let geminiBody, geminiCalls = 0;
   await p.route('https://generativelanguage.googleapis.com/**', (r) => {
-    geminiBody = JSON.parse(r.request().postData());
+    geminiCalls++; geminiBody = JSON.parse(r.request().postData());
     const listing = { title: 'Lampe de bureau Ikea Forså', description: 'Lampe articulée en métal noir, fonctionne parfaitement. Petite rayure sur le pied.', condition: 'Bon état', category: 'Maison & Déco',
       price: { suggested: 25, min: 18, max: 35 }, comparables: [
         { title: 'Lampe Forså noire', price: 20, url: 'https://www.anibis.ch/fr/vi/1', site: 'anibis.ch' },
@@ -33,10 +33,14 @@ const SP = process.argv[2] || __dirname;
   await p.waitForSelector('text=2 / 10 photos'); // brouillon conservé
   await p.fill('textarea', 'petite rayure');
   await p.screenshot({ path: SP + '/2-nouvel-objet.png' });
+  await p.evaluate(() => (window.__failSave = true));
+  await p.click('text=Générer');
+  await p.waitForSelector('text=l’annonce est gardée');
   await p.click('text=Générer');
   await p.waitForSelector('text=Prix conseillé');
   await p.waitForTimeout(300);
   await p.screenshot({ path: SP + '/3-annonce.png', fullPage: true });
+  if (geminiCalls !== 1) throw new Error('Gemini appelé ' + geminiCalls + ' fois');
   if (geminiBody.contents[0].parts.filter((x) => x.inline_data).length !== 2) throw new Error('2 images attendues');
   if (await p.locator('a[href^="javascript"]').count()) throw new Error('lien non https affiché');
   // Partage : texte copié
