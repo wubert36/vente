@@ -1,7 +1,9 @@
 import { buildPrompt, parseListing } from './listing.js';
 
-export const GEMINI_MODEL = 'gemini-flash-latest';
-const ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
+// Modèles dont la version gratuite inclut la recherche Google (5 000 recherches/mois).
+// gemini-3.8-flash (alias flash-latest) n'a PAS la recherche en gratuit -> erreur 429.
+export const GEMINI_MODELS = ['gemini-3.6-flash', 'gemini-3.5-flash-lite'];
+const endpoint = (model) => `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 
 export class GeminiError extends Error {
   constructor(userMessage, detail) {
@@ -20,17 +22,27 @@ async function toBase64(blob) {
 export async function generateListing({ apiKey, images, note, fetchFn = fetch }) {
   const parts = [{ text: buildPrompt(note) }];
   for (const img of images) parts.push({ inline_data: { mime_type: img.type || 'image/jpeg', data: await toBase64(img) } });
+  const body = JSON.stringify({ contents: [{ role: 'user', parts }], tools: [{ google_search: {} }] });
   let res;
-  try {
-    res = await fetchFn(ENDPOINT, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-      body: JSON.stringify({ contents: [{ role: 'user', parts }], tools: [{ google_search: {} }] }),
-    });
-  } catch (e) {
-    throw new GeminiError('Pas de connexion internet, réessaie.', String(e));
+  let detail = '';
+  for (const model of GEMINI_MODELS) {
+    try {
+      res = await fetchFn(endpoint(model), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+        body,
+      });
+    } catch (e) {
+      throw new GeminiError('Pas de connexion internet, réessaie.', String(e));
+    }
+    if (res.status !== 429) break;
+    detail = await res.text().catch(() => '');
   }
-  if (res.status === 429) throw new GeminiError('Quota gratuit Gemini atteint, réessaie plus tard.');
+  if (res.status === 429) {
+    let msg = '';
+    try { msg = JSON.parse(detail).error?.message || ''; } catch { /* corps non JSON */ }
+    throw new GeminiError('Quota gratuit Gemini atteint, réessaie plus tard.' + (msg ? ` (Google : ${msg.slice(0, 200)})` : ''), detail);
+  }
   if (!res.ok) {
     const detail = await res.text().catch(() => '');
     if (res.status === 401 || res.status === 403 || (res.status === 400 && /API key/i.test(detail))) {

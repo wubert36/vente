@@ -49,3 +49,19 @@ test('parts "thought" ignorées', async () => {
   const f = async () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"title":"pensée"}', thought: true }, { text: '{"title":"Vrai"}' }] } }] }), { status: 200 });
   assert.equal((await generateListing({ apiKey: 'K', images: [img()], note: '', fetchFn: f })).title, 'Vrai');
 });
+
+test('modèle principal gemini-3.6-flash', async () => {
+  await generateListing({ apiKey: 'K', images: [img()], note: '', fetchFn: ok(listingJson) });
+  assert.match(ok.last.url, /models\/gemini-3\.6-flash:generateContent/);
+});
+test('429 sur le principal -> secours gemini-3.5-flash-lite', async () => {
+  const urls = [];
+  const f = async (url, init) => { urls.push(url); return urls.length === 1 ? new Response('{}', { status: 429 }) : ok(listingJson)(url, init); };
+  assert.equal((await generateListing({ apiKey: 'K', images: [img()], note: '', fetchFn: f })).title, 'Lampe');
+  assert.match(urls[1], /gemini-3\.5-flash-lite/);
+});
+test('429 partout -> message quota avec détail Google', async () => {
+  const f = async () => new Response(JSON.stringify({ error: { message: 'Quota exceeded for metric x, limit: 0' } }), { status: 429 });
+  await assert.rejects(generateListing({ apiKey: 'K', images: [img()], note: '', fetchFn: f }),
+    (e) => /Quota gratuit Gemini atteint/.test(e.userMessage) && /limit: 0/.test(e.userMessage));
+});
